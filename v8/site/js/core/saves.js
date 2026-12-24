@@ -1,0 +1,10 @@
+// Saved games: three slots you choose yourself, beside the automatic save in state.js.
+import { state, snapshot, restore, save, mission, missionNo } from './state.js';
+import { planets } from '../data/planets.js';
+export const SLOTS = 3; const key = n => 'space-robot-slot-' + n;
+export function slot(n) { try { return JSON.parse(localStorage.getItem(key(n)) || 'null'); } catch { return null; } }
+export const anySlot = () => { for (let n = 1; n <= SLOTS; n++) if (slot(n)) return true; return false; };
+// Returns false if the browser would not store it.
+export function saveSlot(n) { try { const m = mission(), d = { time: Date.now(), note: `${m ? `Mission ${missionNo()}: ${m.title}` : 'All missions done'}, ${state.location === 'station' ? 'space station' : planets[state.location]?.name}`, data: snapshot() }, s = JSON.stringify(d); localStorage.setItem(key(n), s); return localStorage.getItem(key(n)) === s && save(); } catch { return false; } }
+export function loadSlot(n) { const s = slot(n); if (!s) return false; const keep = state.settings; restore(s.data); state.settings = keep; save(); return true; }   // your settings and buttons stay as they are now
+export const when = t => { const d = new Date(t), now = new Date(), c = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === now.toDateString() ? `today ${c}` : `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${c}`; };

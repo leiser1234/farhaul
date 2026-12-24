@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Far Haul</title>
+<meta name="claude:search" content="A 3D space game for desktop browsers. You play a robot who walks around a mothership, scans planets, flies a transport ship down from orbit, mines glowing minerals on foot and hauls them back to storage bays and a space station. Keyboard, mouse or gamepad. Off-white ship interiors with orange trim, a cratered moon and a red desert planet.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"}}</script>
+</head>
+<body class="nohud">
+<canvas id="view" tabindex="0" aria-label="Game view"></canvas>
+<div id="marks"></div>
+<div id="hud">
+  <div id="obj"><p id="objm"></p><p id="objt"></p></div>
+  <div id="stats"></div>
+  <div id="hints"></div>
+</div>
+<div id="toast" role="status"></div>
+<div id="prompt"></div>
+<div id="panel"></div>
+<section id="title">
+  <h1>Far Haul</h1>
+  <p>You are a robot. Somewhere below is a mineral worth the trip.</p>
+  <nav><button id="play" type="button" disabled>Loading</button><button id="fresh" type="button" hidden>New game</button><button id="opts" type="button" disabled>Settings</button></nav>
+  <p id="how">Mouse and keyboard, or plug in a gamepad. Best on a computer with a graphics card.</p>
+</section>
+<div id="fade"><b></b></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
