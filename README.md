@@ -8,20 +8,20 @@ Mouse and keyboard, or a gamepad. Best on a computer with a graphics card.
 
 ## What is in here
 
-- `v20` is the newest version. Every version has its own folder, and older ones are never changed.
+- `v21` is the newest version. Every version has its own folder, and older ones are never changed.
 - `vN/site` is the game. `vN/far-haul-offline.html` is the whole game in one file: download it and double-click.
 - `vN/GAME.md` explains the game. `vN/KNOWLEDGE_BASE.md` explains the code. `vN/NEW_WORLD_PROMPT.md` is for building a new planet with an AI model.
 - `GeminiWorlds` and `AstraWorlds` are planets made by other AI models, as they were delivered.
 
 ## Run it on your own computer
 
-    cd v20/site
+    cd v21/site
     python -m http.server 8000
 
 Then open http://localhost:8000
 
 ## Add a new version
 
-1. Put it in its own folder, for example `v21`.
-2. Change `v20` to `v21` in the two places in `index.html`, and in this file.
-3. `git add -A`, `git commit -m "Version 21"`, `git push`
+1. Put it in its own folder, for example `v22`.
+2. Change `v21` to `v22` in the two places in `index.html`, and in this file.
+3. `git add -A`, `git commit -m "Version 22"`, `git push`
