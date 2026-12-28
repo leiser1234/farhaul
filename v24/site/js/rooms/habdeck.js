@@ -1,0 +1,95 @@
+// Hab Deck: a hallway from the elevator with six doors. All six rooms are really there, side by side, so you walk in and out without a cut.
+// This file makes the hallway, the doors, the walls you bump into, the camera limits and the lamps. The rooms are in rooms/hab/.
+// The hallway runs across the ship, so its left side looks forward, where the planet is. Only the left rooms have windows.
+import * as THREE from 'three';
+import { DOOR } from './kit.js';
+import { Chamber, SIZE, FIT, GATE, extra } from './hab/chamber.js';
+import { txt, col, board } from '../core/displays.js';
+import { V, canvasTex, clamp } from '../core/util.js';
+import { audio } from '../core/audio.js';
+import { tickPlants } from '../models/plants.js';
+import { build as greenhouse } from './hab/greenhouse.js';
+import { build as quarters } from './hab/quarters.js';
+import { build as workshop } from './hab/workshop.js';
+import { build as guest } from './hab/guest.js';
+import { build as oilbath } from './hab/oilbath.js';
+import { build as store } from './hab/store.js';
+// The doors, nearest the elevator first. side: -1 left (window), 1 right. To swap a room, change its build.
+// fit: the size of a room that is not the usual 8 by 9.2 m (see hab/chamber.js). There is free space behind every room, 5 m between them, and beside the first one.
+export const doors = [
+  { id: 'quarters', name: 'My room', side: -1, row: 0, color: 0xe8b04a, build: quarters },
+  { id: 'greenhouse', name: 'Greenhouse', side: 1, row: 0, color: 0x6fcf6a, build: greenhouse, fit: { x0: -4, x1: 7, z0: -8.4, z1: 4.6 } },
+  { id: 'guest', name: 'Guest room', side: -1, row: 1, color: 0x5cb8e0, build: guest },
+  { id: 'workshop', name: 'Workshop', side: 1, row: 1, color: 0xff7a3a, build: workshop },
+  { id: 'oilbath', name: 'Oil bath', side: -1, row: 2, color: 0xc8803a, build: oilbath },
+  { id: 'store', name: 'Storage', side: 1, row: 2, color: 0x9aa0a4, build: store },
+];
+const HW = 2.55, WALL = .3, STEP = 13, HL = STEP * 3 + .8, HH = 3, IN = HW + WALL, ZOF = r => HL / 2 - .4 - STEP * (r + .5);   // half width of the hallway, wall thickness, from door to door, length, height. Rooms are 8 m wide, so a STEP of 13 leaves 5 m between them for things built into walls
+const GRID = 34 / 2048;
+const icon = { // small signs, drawn in a 100 by 100 square
+  quarters: g => { g.strokeRect(26, 30, 48, 36); g.beginPath(); g.arc(40, 48, 5, 0, 7); g.arc(62, 48, 5, 0, 7); g.fill(); g.beginPath(); g.moveTo(50, 30); g.lineTo(50, 14); g.stroke(); g.beginPath(); g.arc(50, 13, 5, 0, 7); g.fill(); g.strokeRect(36, 72, 28, 14); },
+  greenhouse: g => { g.beginPath(); g.moveTo(50, 90); g.lineTo(50, 44); g.stroke(); for (const s of [-1, 1]) { g.beginPath(); g.moveTo(50, 62); g.quadraticCurveTo(50 + s * 8, 26, 50 + s * 38, 26); g.quadraticCurveTo(50 + s * 36, 58, 50, 62); g.fill(); } },
+  guest: g => { g.beginPath(); g.moveTo(14, 24); g.lineTo(14, 82); g.moveTo(14, 66); g.lineTo(88, 66); g.lineTo(88, 82); g.stroke(); g.fillRect(40, 44, 48, 20); g.beginPath(); g.arc(28, 50, 9, 0, 7); g.fill(); },
+  workshop: g => { g.save(); g.translate(50, 50); for (let i = 0; i < 8; i++) { g.rotate(Math.PI / 4); g.fillRect(-7, -40, 14, 16); } g.restore(); g.beginPath(); g.arc(50, 50, 24, 0, 7); g.stroke(); },
+  oilbath: g => { g.beginPath(); g.moveTo(50, 10); g.quadraticCurveTo(84, 52, 74, 70); g.arc(50, 66, 25, .2, Math.PI - .2); g.quadraticCurveTo(16, 52, 50, 10); g.fill(); },
+  store: g => { g.strokeRect(18, 34, 64, 50); g.beginPath(); g.moveTo(18, 52); g.lineTo(82, 52); g.moveTo(50, 34); g.lineTo(50, 64); g.stroke(); },
+};
+export function build(ctx) {
+  const deck = { blocks: [], spot: null }, hall = new Chamber(deck), k = hall, m = k.m, x = extra(), W = HW * 2, end = -HL / 2, hex = c => '#' + new THREE.Color(c).getHexString();
+  // ---- hallway ----
+  k.slab(W, HL, m.floor, 0, 0, 0, 0, -Math.PI / 2, 2); k.slab(W, HL, m.dark, 0, HH, 0, 0, Math.PI / 2, 2); k.slab(W, HH, m.wall, 0, HH / 2, end); { const H = HH, s = (W - DOOR.w) / 2; for (const q of [-1, 1]) k.slab(s, H, m.wall, q * (W + DOOR.w) / 4, H / 2, HL / 2, Math.PI, 0); k.slab(DOOR.w, H - DOOR.h, m.wall, 0, (H + DOOR.h) / 2, HL / 2, Math.PI, 0); }
+  const runner = canvasTex(128, 256, g => { g.fillStyle = '#8c4a34'; g.fillRect(0, 0, 128, 256); g.fillStyle = '#d9a45a'; g.fillRect(8, 0, 5, 256); g.fillRect(115, 0, 5, 256); for (let i = 0; i < 4; i++) { g.save(); g.translate(64, i * 64 + 32); g.rotate(Math.PI / 4); g.fillStyle = i % 2 ? '#a85c3e' : '#743a2a'; g.fillRect(-17, -17, 34, 34); g.fillStyle = '#d9a45a'; g.fillRect(-5, -5, 10, 10); g.restore(); } for (let i = 0; i < 1600; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * .12})`; g.fillRect(Math.random() * 128, Math.random() * 256, 2, 2); } }, { repeat: [1, 1] }), rg = new THREE.PlaneGeometry(2.3, HL - 1.6); { const uv = rg.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * (HL - 1.6) / 3); } const rn = k.add(rg, new THREE.MeshStandardMaterial({ map: runner, roughness: .95, envMapIntensity: .1 }), 0, .008, -.2); rn.rotation.x = -Math.PI / 2; rn.castShadow = false;
+  for (const s of [-1, 1]) { k.soft(.03, .015, HL - 1.6, m.warm, s * 1.24, .006, -.2, undefined, .004); k.soft(.05, .05, HL - .3, m.warm, s * (HW - .22), HH - .1, 0); k.soft(.12, .04, HL - .6, m.warm, s * .7, HH - .03, 0); k.soft(.24, .1, HL, m.white, s * (HW - .12), HH - .04, 0); }
+  const cuts = [0, 1, 2].map(ZOF), edge = [HL / 2, ...cuts.flatMap(z => [z + GATE.w / 2, z - GATE.w / 2]), end];
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < edge.length; i += 2) { const a = edge[i], b = edge[i + 1], l = a - b, z = (a + b) / 2; k.slab(l, HH, m.wall, s * HW, HH / 2, z, -s * Math.PI / 2, 0); k.soft(.06, .95, l, x.paint(0xc9c0aa, .6), s * (HW - .03), .56, z, undefined, .02); k.soft(.08, .12, l, m.dark, s * (HW - .04), .06, z); k.soft(.07, .05, l, x.wood, s * (HW - .035), 1.06, z, undefined, .01); deck.blocks.push({ x: s * (HW + WALL / 2), z, w: WALL / 2, d: l / 2, h: 9 }); if (l > 2) { const o = k.pipe([[s * (HW - .1), .92, a - .3], [s * (HW - .1), .92, z], [s * (HW - .1), .92, b + .3]], .022, m.steel); o.castShadow = false; } }
+    for (const z of cuts) { k.slab(GATE.w, HH - GATE.h, m.wall, s * HW, (HH + GATE.h) / 2, z, -s * Math.PI / 2, 0); k.soft(WALL + .06, .06, GATE.w, m.white, s * (HW + WALL / 2), GATE.h + .01, z); for (const q of [-1, 1]) { k.box(WALL + .1, GATE.h + .14, .16, m.white, s * (HW + WALL / 2), GATE.h / 2, z + q * (GATE.w / 2 + .07)); } k.soft(WALL + .1, .2, GATE.w + .3, m.white, s * (HW + WALL / 2), GATE.h + .12, z); k.soft(WALL + .02, .014, GATE.w, m.haz, s * (HW + WALL / 2), .006, z, undefined, .003); }
+    // walls between and behind the rooms
+    
+  }
+  const ribs = []; for (let r = 0; r < 3; r++) for (const o of r ? [STEP / 2, 2.1] : [2.1]) ribs.push(cuts[r] + o); for (let r = 0; r < 3; r++) ribs.push(cuts[r] - 2.1); for (const z of ribs) { for (const s of [-1, 1]) { k.box(.2, HH, .34, m.white, s * (HW - .06), HH / 2, z); const c = k.box(.16, .7, .3, m.white, s * (HW - .32), HH - .24, z); c.rotation.z = s * .9; } k.soft(W, .14, .3, m.white, 0, HH - .06, z); }
+  // The long stretches between the doors: seats, plants and pictures. at(i) is the middle of stretch i.
+  const gap = i => (cuts[i] + cuts[i + 1]) / 2, picture = (s, z, w, h, f) => { const t = canvasTex(512, Math.round(512 * h / w), f), o = k.add(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, roughness: .7, envMapIntensity: .15 }), s * (HW - .035), 1.78, z); o.rotation.y = -s * Math.PI / 2; o.castShadow = false; k.soft(.025, h + .08, w + .08, x.black, s * (HW - .015), 1.78, z, undefined, .005); };
+  const seat = (s, z) => { k.box(.42, .12, 1.7, x.cloth(0xc85a32), s * (HW - .25), .47, z, undefined, .05); k.box(.4, .36, 1.6, m.white, s * (HW - .24), .22, z, undefined, .04); k.block(s * (HW - .2), z, .42, 1.75, .6); }, tub = (s, z) => { k.box(.36, .5, 1.2, m.white, s * (HW - .21), .25, z, undefined, .05); k.soft(.3, .02, 1.12, x.soil, s * (HW - .21), .5, z); for (let i = 0; i < 16; i++) { const o = k.box(.05, .4 + (i % 4) * .11, .012, x.paint([0x4f8a4a, 0x3f7a44, 0x6a9a4a][i % 3], .7), s * (HW - .21) + Math.sin(i * 2.4) * .08, .72, z - .5 + i * .066, undefined, .004); o.rotation.set(Math.sin(i * 2.4) * .25, i * 1.3, -s * .12); } k.block(s * (HW - .18), z, .4, 1.25, 1); };
+  const land = (sky, sun, hills, name) => (g, w, h) => { const q = g.createLinearGradient(0, 0, 0, h); q.addColorStop(0, sky[0]); q.addColorStop(1, sky[1]); g.fillStyle = q; g.fillRect(0, 0, w, h); g.fillStyle = sun; g.beginPath(); g.arc(w * .7, h * .34, h * .13, 0, 7); g.fill(); hills.forEach((c, j) => { g.fillStyle = c; g.beginPath(); g.moveTo(0, h); for (let i = 0; i <= w; i += 6) g.lineTo(i, h * (.55 + j * .13) + Math.sin(i * .012 + j * 2.2) * h * .07 + Math.sin(i * .05 + j) * h * .018); g.lineTo(w, h); g.fill(); }); txt(g, name, 20, h - 20, 34, '#fff6e6', 'left', 700); };
+  seat(-1, gap(0) - 1.75); picture(-1, gap(0) - 1.75, 1.7, .9, land(['#3d7fc4', '#e6efe6'], '#fff3c8', ['#6a94a0', '#3f7050', '#234a30'], 'Arbora')); tub(-1, gap(1) + 1.75); picture(-1, gap(1) + 1.75, 1.7, .9, land(['#14102a', '#3a5a72'], '#58f0d8', ['#2c2350', '#1f3f52', '#120e22'], 'Vespera')); seat(1, gap(1) + 1.75); picture(1, gap(1) + 1.75, 1.7, .9, land(['#8fb8d6', '#f4f8fb'], '#ffffff', ['#c4d6e4', '#94aec4', '#e9f1f7'], 'Wonswrold')); tub(1, gap(1) - 1.75);
+  // far end: what is where, a bench and two plants
+  k.display(2.5, 1.5, 0, 1.72, end + .1, { px: 1000, fps: 6, draw: (g, w, h, t) => { txt(g, 'Hab Deck', 30, 74, 72, col.ink, 'left', 700); txt(g, 'Windows on this side', 30, h - 26, 28, col.cool); txt(g, 'You are here', w / 2, h - 26, 28, Math.sin(t * 4) > 0 ? col.hot : col.amb, 'center', 700); for (const d of doors) { const bw = 340, bh = 118, X = d.side < 0 ? w / 2 - 70 - bw : w / 2 + 70, Y = 330 - d.row * 128 + 100, here = at(ctx.walker.pos)?.d === d; g.fillStyle = here ? hex(d.color) : 'rgba(255,150,110,.1)'; g.fillRect(X, Y, bw, bh); g.strokeStyle = hex(d.color); g.lineWidth = 4; g.strokeRect(X, Y, bw, bh); if (d.side < 0) { g.fillStyle = col.cool; g.fillRect(X - 6, Y + 20, 8, bh - 40); } txt(g, d.name, X + 96, Y + 72, 42, here ? '#160c06' : col.ink, 'left', 700); g.save(); g.translate(X + 14, Y + 24); g.scale(.7, .7); g.strokeStyle = g.fillStyle = here ? '#160c06' : hex(d.color); g.lineWidth = 7; icon[d.id](g); g.restore(); } const p = ctx.walker.pos, py = 330 + 218 - clamp((HL / 2 - p.z) / HL) * 372, px = w / 2 + clamp(p.x / 3.4, -1, 1) * 46; g.fillStyle = col.hot; g.beginPath(); g.arc(px, py, 11 + 3 * Math.sin(t * 5), 0, 7); g.fill(); } });
+  k.box(2.4, .4, .5, x.wood, 0, .25, end + .42, undefined, .04); k.box(2.3, .1, .46, x.cloth(0xc85a32), 0, .48, end + .42, undefined, .04); k.block(0, end + .36, W, .62, 1.2); for (const s of [-1, 1]) { k.cyl(.2, .15, .42, m.white, s * 1.8, .21, end + .36); k.cyl(.18, .18, .02, x.soil, s * 1.8, .42, end + .36); for (let i = 0; i < 11; i++) { const o = k.box(.055, .75 + (i % 3) * .16, .012, x.paint([0x4f8a4a, 0x3f7a44, 0x6a9a4a][i % 3], .7), s * 1.8 + Math.cos(i * 2.4) * .08, .8, end + .36 + Math.sin(i * 2.4) * .08, undefined, .004); o.rotation.set(Math.sin(i * 2.4) * .22, i, -Math.cos(i * 2.4) * .22); } }
+
+  // ---- the six rooms and their doors ----
+  const list = doors.map(d => {
+    const z = ZOF(d.row); deck.spot = { x: d.side * (IN + SIZE.d / 2), z, side: d.side, fit: d.fit || FIT }; const r = d.build(deck, ctx), s = d.side, f = r.fit, W2 = f.x1 - f.x0, D2 = f.z1 - f.z0; for (const X of [f.x0 - .5, f.x1 + .5]) r.block(X, (f.z0 - 1 + f.z1) / 2, 1, D2 + 1); r.block((f.x0 + f.x1) / 2, f.z0 - .5, W2 + 2, 1); const q = { d, r, z, open: 0, lit: 0, deep: D2, z0: z + (s > 0 ? f.x0 : -f.x1), z1: z + (s > 0 ? f.x1 : -f.x0) }; r.root.visible = false; q.gate = { x: s * (HW + WALL / 2), z, w: WALL / 2, d: GATE.w / 2, h: 9 }; deck.blocks.push(q.gate);
+    q.leaf = [-1, 1].map(e => { const g = new THREE.Group(); g.position.set(s * (HW + WALL / 2), 0, z); hall.dyn.add(g); const put = (w, h, D, mt, y, Z, X = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, D), mt); o.position.set(X, y, Z); o.receiveShadow = true; g.add(o); }; put(.07, GATE.h, GATE.w / 2, m.white, GATE.h / 2, e * GATE.w / 4); for (const f of [-1, 1]) { put(.012, .9, GATE.w / 2 - .18, m.mid, .62, e * GATE.w / 4, f * .038); put(.012, .7, GATE.w / 2 - .18, m.mid, 1.72, e * GATE.w / 4, f * .038); put(.014, .08, GATE.w / 2 - .02, x.glow(...new THREE.Color(d.color).multiplyScalar(1.1).toArray()), 1.22, e * GATE.w / 4, f * .04); } return { g, e }; });
+    const sg = canvasTex(1024, 192, g => { g.fillStyle = '#120d0a'; g.fillRect(0, 0, 1024, 192); g.fillStyle = hex(d.color); g.fillRect(0, 176, 1024, 16); g.save(); g.translate(26, 14); g.scale(1.55, 1.55); g.strokeStyle = g.fillStyle = hex(d.color); g.lineWidth = 7; icon[d.id](g); g.restore(); txt(g, d.name, 214, 130, 118, col.ink, 'left', 700); }); const sign = new THREE.Mesh(new THREE.PlaneGeometry(1.9, .356), new THREE.MeshBasicMaterial({ map: sg })); sign.position.set(s * (HW - .075), GATE.h + .33, z); sign.rotation.y = -s * Math.PI / 2; hall.dyn.add(sign); k.soft(.06, .42, 1.98, m.dark, s * (HW - .04), GATE.h + .33, z, undefined, .015); return q;
+  });
+  // small screens between the doors
+  [[-1, 'Air and water', 6], [1, 'Hab Deck systems', 9]].forEach(([s, n, seed], i) => { const z = gap(0) + 1.75; k.display(1.7, .94, s * (HW - .09), 1.75, z, { ry: -s * Math.PI / 2, px: 720, draw: board(n, seed, [['flow', 'bars', 'dials'], ['wave', 'flow', 'log'], ['matrix', 'dials', 'wave']]) }); });
+  const lift = k.elevator(HL / 2); hall.dyn.attach(lift.root); hall.weld();
+
+  // Which room is this? null in the hallway.
+  const at = p => { if (Math.abs(p.x) < HW + WALL / 2) return null; return list.find(q => q.d.side === Math.sign(p.x) && p.z > q.z0 - .4 && p.z < q.z1 + .4) || null; }, loc = V(), group = new THREE.Group(); group.add(hall.root, ...list.map(q => q.r.root));
+  // Lamps: the ship has five. The nearest useful ones light up; a lamp that has to move fades out first.
+  const NL = Math.round(HL / 5); for (let i = 0; i <= NL; i++) hall.light(0, 2.6, HL / 2 - 1.6 - i * (HL - 3.2) / NL, 0xffdcb0, 9, 7); const lamps = ctx.lamps.map(() => ({ l: null, k: 0 })); let warm = 0, here = null;
+  const pick = () => { const p = ctx.walker.pos, near = l => [...l].sort((a, b) => a.p.distanceToSquared(p) - b.p.distanceToSquared(p)); if (here) return [...here.r.lights, ...(here.open > .02 ? near(hall.lights).slice(0, 1) : [])].slice(0, 5); const o = list.find(q => q.open > .02); return o ? [...near(hall.lights).slice(0, 2), ...near(o.r.lights).slice(0, 3)] : near(hall.lights).slice(0, 5); };
+  const light = dt => { const want = pick(), free = lamps.filter(a => !want.includes(a.l)), miss = want.filter(l => !lamps.some(a => a.l === l)); for (const a of lamps) { if (free.includes(a)) { a.k = Math.max(0, a.k - dt * 5); if (a.k <= 0 && miss.length) { a.l = miss.shift(); } } else a.k = Math.min(1, a.k + dt * 3); } ctx.lamps.forEach((o, i) => { const a = lamps[i]; if (!a.l) { o.intensity = 0; return; } o.position.copy(a.l.p); o.color.copy(a.l.color); o.distance = a.l.reach; o.intensity = a.l.power * a.k; }); };
+  const rect = q => q ? { x0: q.d.side > 0 ? IN + .1 : -IN - q.deep + .1, x1: q.d.side > 0 ? IN + q.deep - .1 : -IN - .1, z0: q.z0 + .1, z1: q.z1 - .1, h: SIZE.h } : { x0: -HW + .16, x1: HW - .16, z0: end + .14, z1: HL / 2 - .1, h: HH }, fit = (c, r) => { c.x = clamp(c.x, r.x0, r.x1); c.z = clamp(c.z, r.z0, r.z1); c.y = clamp(c.y, .25, r.h - .3); };
+  const inn = q => { loc.copy(ctx.walker.pos); q.r.inn(loc); return loc; };
+  const room = {
+    group, blocks: deck.blocks, lift, height: SIZE.h, bounds: { x: IN + Math.max(...list.map(q => q.deep)), z0: end + .4, z1: HL / 2 - .4 }, spawn: { x: 0, z: HL / 2 - 2.4, yaw: 0 }, hum: .06, lights: [], skyYaw: -Math.PI / 2, list, hall, at, half: 17,
+    all: [...hall.displays, ...list.flatMap(q => q.r.displays)],
+    get displays() { return [...(here ? [] : hall.displays), ...list.filter(q => q === here || q.open > .02).flatMap(q => q.r.displays)]; }, get points() { return here ? here.r.points : []; },
+    floor: (X, Z) => { const q = at({ x: X, z: Z }); if (!q?.r.floor) return 0; const v = q.r.inn(V(X, 0, Z)); return q.r.floor(v.x, v.z); },
+    // Oil slows you down. speed: how much of your normal speed is left, grip: how quickly you get going and stop.
+    wade() { const d = here?.r.depth?.(inn(here)) || 0; return d > .02 ? { speed: 1 - .72 * d, grip: 11 - 8.4 * d, jump: d > .3 ? 0 : 1 } : null; },
+    resolve(p, was) { const q = at(p); if (!q?.r.resolve) return 9; const v = q.r.inn(p.clone()), w = q.r.resolve(v, was), o = q.r.out(v); p.x = o.x; p.z = o.z; return w; },
+    // The camera stays in your room, or looks in through an open door behind you.
+    cam(c) { const p = ctx.walker.pos, q = at(p), g = q || list.find(o => o.open > .5 && Math.sign(c.x) === o.d.side && Math.abs(p.z - o.z) < GATE.w / 2 + .6), wall = g ? g.d.side * (HW + WALL / 2) : 0, through = g && g.open > .5 && Math.sign(c.x - wall) !== Math.sign(p.x - wall) && Math.abs(c.x - p.x) > .01; if (through) { const z = p.z + (c.z - p.z) * (wall - p.x) / (c.x - p.x); if (Math.abs(z - g.z) < GATE.w / 2 - .12) { const r = rect(q ? null : g), d = Math.abs(c.x - wall); fit(c, r); if (d < .5) { c.z = clamp(c.z, g.z - GATE.w / 2 + .14, g.z + GATE.w / 2 - .14); c.y = Math.min(c.y, GATE.h - .16); } return; } } const near = Math.abs(Math.abs(p.x) - HW - WALL / 2) < .5 && Math.sign(c.x) === Math.sign(p.x), r = rect(q); if (near && Math.abs(c.x) > HW - .16 && Math.abs(c.x) < IN + .1) { c.z = clamp(c.z, g ? g.z - GATE.w / 2 + .14 : r.z0, g ? g.z + GATE.w / 2 - .14 : r.z1); c.y = clamp(c.y, .25, GATE.h - .16); return; } fit(c, r); },
+    enter() { warm = 3; lamps.forEach(a => { a.l = null; a.k = 1; }); here = at(ctx.walker.pos); list[0].r.treasures?.(); }, leave() { list.forEach(q => q.r.leave?.()); },
+    update(dt, t) {
+      tickPlants(t); const p = ctx.walker.pos, was = here; here = at(p); if (was && was !== here) was.r.leave?.(); if (was !== here) { for (const d of this.displays) d.due = Math.min(d.due, t); }
+      for (const q of list) { const dx = Math.abs(p.x - q.gate.x), near = dx < 1.75 && Math.abs(p.z - q.z) < 1.25 && !ctx.riding, o = clamp(q.open + (near ? 1 : -1) * dt * 2.6); if (o !== q.open) { if (q.open === 0 || q.open === 1) audio.sfx('door'); q.open = o; const e = o * o * (3 - 2 * o); q.leaf.forEach(l => { l.g.position.z = q.z + l.e * e * (GATE.w / 2 - .03); }); q.gate.h = o > .45 ? -9 : 9; } const vis = o > 0 || q === here || warm > 0; if (vis && !q.r.root.visible) { for (const d of q.r.displays) d.due = 0; } q.r.root.visible = vis; if (vis) q.r.update(dt, t, q === here ? inn(q).clone() : null); else if (q.r.pet) q.r.update(dt, t, null); }
+      const K = ctx.key, z = Math.round(p.z / GRID) * GRID; K.position.set(2.5, SIZE.h + 8, 4 + z); K.target.position.set(0, 0, z); if (warm > 0) warm--; light(dt); // the shadows follow you down the hallway
+    },
+  }; return room;
+}
